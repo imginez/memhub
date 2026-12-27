@@ -1,0 +1,20 @@
+[Unit]
+Description=memhub - unified shared memory service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=MEMHUB_DB=/var/lib/memhub/memory.db
+Environment=MEMHUB_TOKENS=/etc/memhub/tokens.json
+Environment=MEMHUB_BIND=127.0.0.1:8787
+# 可选：把 MEMHUB_EMBED_URL / MEMHUB_EMBED_MODEL / MEMHUB_EMBED_DIM 等放进这个文件
+EnvironmentFile=-/etc/memhub/memhub.env
+ExecStart=/usr/bin/python3 /opt/memhub/server.py
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/memhub/memhub.log
+StandardError=append:/var/log/memhub/memhub.log
+
+[Install]
+WantedBy=multi-user.target

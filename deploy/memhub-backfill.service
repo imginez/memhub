@@ -1,0 +1,15 @@
+[Unit]
+Description=memhub missing-vector backfill (budgeted, resumable)
+After=network-online.target memhub.service
+Wants=memhub.service
+
+[Service]
+Type=oneshot
+Environment=MEMHUB_DB=/var/lib/memhub/memory.db
+Environment=MEMHUB_TOKENS=/etc/memhub/tokens.json
+Environment=MEMHUB_REPORT_DIR=/var/lib/memhub/reports
+# 可选：MEMHUB_EMBED_URL / MEMHUB_EMBED_MODEL / MEMHUB_EMBED_DIM / MEMHUB_EMBED_KEYFILE / MEMHUB_USAGE_FILE 等
+EnvironmentFile=-/etc/memhub/memhub.env
+ExecStart=/usr/bin/flock -n /run/memhub-backfill.lock /usr/bin/python3 /opt/memhub/backfill_v2.py
+StandardOutput=null
+StandardError=journal

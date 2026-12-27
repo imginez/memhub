@@ -1,0 +1,13 @@
+[Unit]
+Description=memhub weekly health report (optional Trilium archive + webhook alert on degradation)
+After=network-online.target memhub.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=MEMHUB_DB=/var/lib/memhub/memory.db
+Environment=MEMHUB_TOKENS=/etc/memhub/tokens.json
+Environment=MEMHUB_REPORT_DIR=/var/lib/memhub/reports
+EnvironmentFile=-/etc/memhub/memhub.env
+ExecStart=/usr/bin/python3 /opt/memhub/health_weekly.py --quiet
+TimeoutStartSec=600

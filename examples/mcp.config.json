@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "memhub": {
+      "command": "python3",
+      "args": ["/opt/memhub/client/memhub_mcp_server.py"],
+      "env": {
+        "MEMHUB_URL": "http://127.0.0.1:8787",
+        "MEMHUB_TOKEN_FILE": "/home/you/.memhub/token"
+      }
+    }
+  }
+}

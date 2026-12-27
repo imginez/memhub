@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+server/memhub.db
+server/memhub.db-*
+*.db-shm
+*.db-wal
+tokens.json
+*.token
+*.tmp
+server/reports/
+.DS_Store
