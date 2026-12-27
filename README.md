@@ -1,8 +1,9 @@
-# memhub
+# memhub 重构版
 
 **多个智能体，共用一套长期记忆。**
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![重构版](https://img.shields.io/badge/v2-重构版-orange.svg)](#重构了什么v1--v2)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](#依赖)
 [![依赖](https://img.shields.io/badge/服务端依赖-仅标准库-brightgreen.svg)](#依赖)
 [![存储](https://img.shields.io/badge/存储-SQLite%20单文件-lightgrey.svg)](#它怎么存)
@@ -12,6 +13,8 @@
 一个智能体一套记忆，换个会话就忘；几个智能体各记各的，同一件事三份结论。
 
 memhub 做的事只有一件：**给所有智能体一个共用的记忆库**——单进程 HTTP 服务 + 一个 SQLite 文件，每个智能体一个 token。本地不留副本，谁写进去的、什么时候有效、被谁取代，全在库里查得到。
+
+> **这不是从零开始的新项目，是 memhub 的重构版本（v1 → v2）。** 沿用 v1 的 HTTP 路由和 SQLite 表结构（`ensure_schema()` 在旧库上自动补列、补索引、按 `fts_version` 重建 FTS），把查询谓词、检索、分类与记忆集整套重做了一遍——重构清单见[下文](#重构了什么v1--v2)。
 
 - **一个进程、一个文件、零外部依赖。** 标准库就能跑；不配 embedding 时是纯关键词检索，配了就自动变混合检索。
 - **记忆有层级、有生命周期。** 三层常驻（soul / user / rules）+ 五层检索（project / fact / lesson / topic / agent）；每条都能带有效期、取代链与来源席位。
@@ -33,6 +36,33 @@ memhub 做的事只有一件：**给所有智能体一个共用的记忆库**—
 | 写法规范 | 常驻层写什么、写多长、怎么测 | [`skills/memory-writing/SKILL.md`](skills/memory-writing/SKILL.md) |
 
 细节：[架构说明](docs/architecture.md) · [使用规则](docs/usage-rules.md) · [部署](docs/deployment.md) · [claude-mem 桥](docs/claude-mem-bridge.md)
+
+## 重构了什么（v1 → v2）
+
+v1 的记忆库能存能查，但随记忆量涨上去，检索慢、历史语义含糊、分类靠关键词硬猜。v2 在同一个库、同一套路由上做了一轮重构：
+
+**检索与性能**
+- **统一 current-state 谓词**：`status='active'` + `valid_at/invalid_at/expired_at` 三个时间窗收拢到一个条件函数，所有查询共享。
+- **FTS5 二元词索引**（`mem_fts`，`unicode61`）+ 标题精确命中 fast path + LIKE 兜底。
+- **向量索引常驻内存**：启动时把当前模型的全部向量装进 numpy 矩阵与范数数组，查询按余弦取候选。
+- **查询缓存**（`MEMHUB_SEARCH_CACHE_TTL`，默认 15s，写操作清空）+ 查询 embedding 的 LRU 缓存。
+- **耗时分解**：返回 `timings`（fts / embed / vector / hydrate / rank）。
+- **意图路由**（exact / history / howto / preference / quote / state）+ **RRF 融合** + **近重复折叠**。
+- **`snippet` 精简返回、`cursor` 游标分页、`/v1/search/batch` 批量检索、`explain` 打分分解**。
+
+**分类与记忆集**
+- **开放类别注册表**：写入即分类、可自创；别名 `category_aliases`、合并 `/v1/categories/merge`、`provisional → promoted` 按使用次数自动升级。
+- **记忆集 `memory_sets`**：带 100–300 字简介、`summary_version` 与 stale 判定；检索可先命中记忆集简介再下钻成员。
+
+**时间语义**
+- **双时间**：业务时间 `valid_at / invalid_at`，知识时点 `known_at`；支持 `as_of` 与 `known_at` 两种历史查询。
+- **`mem_timeline`**：一条记忆的取代链，或某项目时间范围内的记忆。
+- **`kind=status` 快照**：绑定 `event_id`，事件更新时自动 superseded，历史保留。
+
+**运维**
+- **健康报告** `GET /v1/health/report` + `health_weekly.py`：退化判据、孤儿类别、同义候选对、简介 stale 的记忆集、向量覆盖率；可选 Trilium 存档 / webhook 预警。
+- **缺向量回填** `backfill_v2.py`：按 `(model, dim, doc_hash)` 判缺、断点续跑、滑窗限速、每日字符预算。
+- **规则层 / supervisor 权限改为环境变量**（`MEMHUB_RULE_WRITERS` / `MEMHUB_SUPERVISOR`），不再是硬编码席位。
 
 ## 记忆分层
 
@@ -119,6 +149,7 @@ memhub/
 ├─ skills/      memory-writing/SKILL.md · scripts/mem-size.mjs
 ├─ docs/        architecture.md · usage-rules.md · deployment.md · claude-mem-bridge.md
 ├─ examples/    mcp.config.json
+├─ CHANGELOG.md v1 → v2 重构记录
 └─ tests/       smoke_test.py
 ```
 

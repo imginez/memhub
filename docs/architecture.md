@@ -1,4 +1,6 @@
-# memhub v2 架构说明
+# memhub 重构版（v2）架构说明
+
+> 本仓库是 memhub 的**重构版本**：沿用 v1 的 HTTP 路由与 SQLite 表结构，不是另起炉灶的新项目。旧库可直接升级——`ensure_schema()` 自动补列、补索引，`fts_version` 变化时重建 FTS；v1 → v2 的改动清单见文末第 7 节。
 
 ## 1. 一句话
 
@@ -153,3 +155,24 @@ evidence, kind, tags, created_by, created_at, updated_at, closed_at
 - **事实不覆盖、只更替**：`supersedes + valid_at` 保留旧值，历史可回放。
 - **任务状态不放记忆**：事件主表唯一权威，`kind=status` 只是带 `event_id` 的过程快照。
 - **向量可选**：无 embedding 服务也能用，配了就有混合检索；embedding 模型名与维度可配，维度不匹配的旧向量会被判缺并回填。
+
+## 7. 重构清单（v1 → v2）
+
+v1 能存能查；v2 在同一个库、同一套 `/v1/*` 路由上，把查询谓词、检索、分类与时间语义整套重做（数据兼容，启动自动迁移）：
+
+| 主题 | v2 改动 |
+|---|---|
+| 谓词 | current-state 条件（status + `valid_at` / `invalid_at` / `expired_at`）收敛到一处函数，全查询共享 |
+| 关键词索引 | FTS5 二元词 `mem_fts`（`unicode61`），`fts_version` 变更自动重建；标题精确命中 fast path；LIKE 兜底 |
+| 向量索引 | 启动时把当前模型向量装进 numpy 矩阵与范数数组，按余弦取候选（`MEMHUB_VEC_MIN_COS` 过滤） |
+| 查询性能 | 结果缓存 TTL（`MEMHUB_SEARCH_CACHE_TTL`，写操作清空）、查询 embedding LRU、耗时分解 `timings` |
+| 排序 | 意图路由（exact / history / howto / preference / quote / state）+ RRF 融合 + 近重复折叠 + `explain` 打分分解 |
+| 返回 | `snippet` 精简字段、`cursor` 游标分页、`/v1/search/batch` 批量检索 |
+| 分类 | 开放类别注册表（写入即分类、可自创）、别名、`/v1/categories/merge`、`provisional → promoted` 按使用次数升级 |
+| 记忆集 | `memory_sets`（简介 100–300 字、`summary_version`、stale 判定）+ 成员角色（primary/related）+ 检索先命中简介 |
+| 时间语义 | 双时间：业务时间 `valid_at/invalid_at` + 知识时点 `known_at`；支持 `as_of` 与 `known_at` 查询 |
+| 时间线 | `mem_timeline`：单条记忆的取代链 / 项目时间范围 |
+| 事件 | 事件主表 revision+1；事件更新时 `kind=status` 快照自动 superseded |
+| 健康 | `GET /v1/health/report`（各层 active、未分类、未归集、孤儿类别、同义候选对、stale 记忆集）+ `health_weekly.py` 退化判据 |
+| 回填 | `backfill_v2.py`：按 `(model, dim, doc_hash)` 判缺、可续跑、限速、每日预算 |
+| 权限 | 规则层写者 / supervisor 席位从硬编码改为环境变量（`MEMHUB_RULE_WRITERS` / `MEMHUB_SUPERVISOR`，默认 `lead`） |
